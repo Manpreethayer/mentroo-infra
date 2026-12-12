@@ -1,0 +1,112 @@
+name: Terraform
+
+# PR: format, validate and plan each enabled environment (plan output goes to the run summary).
+# main: apply dev, then qa. prod is applied only when you run this workflow by hand
+# (Actions → Terraform → Run workflow): that manual run is the production approval gate.
+# State, locking and secrets live in HCP Terraform workspaces.
+#
+# Repository variable TF_ENVIRONMENTS (JSON list) says which environments exist yet, so they can
+# be brought up one at a time: '["dev"]', then '["dev","qa"]', then '["dev","qa","prod"]'.
+# Unset = only validate.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TF_CLOUD_ORGANIZATION: ${{ vars.TF_CLOUD_ORGANIZATION }}
+  TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.1
+      - run: terraform fmt -check -recursive
+      - name: Validate
+        run: |
+          for env in envs/dev envs/qa envs/prod; do
+            terraform -chdir=$env init -backend=false -input=false
+            terraform -chdir=$env validate
+          done
+      - name: Module tests (mock providers, no credentials)
+        run: |
+          for mod in modules/github-identity modules/environment; do
+            terraform -chdir=$mod init -backend=false -input=false
+            terraform -chdir=$mod test
+          done
+
+  plan:
+    if: github.event_name == 'pull_request' && vars.TF_ENVIRONMENTS != ''
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        env: ${{ fromJSON(vars.TF_ENVIRONMENTS) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+      - run: terraform -chdir=envs/${{ matrix.env }} init -input=false
+      - name: Plan
+        run: |
+          terraform -chdir=envs/${{ matrix.env }} plan -input=false -no-color | tee plan.txt
+          { echo "### Plan: ${{ matrix.env }}"; echo '```'; tail -n 60 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  apply-dev:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && contains(fromJSON(vars.TF_ENVIRONMENTS || '[]'), 'dev')
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: infra-dev
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.1
+      - run: terraform -chdir=envs/dev init -input=false
+      - run: terraform -chdir=envs/dev apply -input=false -auto-approve
+
+  apply-qa:
+    needs: apply-dev
+    if: contains(fromJSON(vars.TF_ENVIRONMENTS || '[]'), 'qa')
+    runs-on: ubuntu-latest
+    environment: infra-qa
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.1
+      - run: terraform -chdir=envs/qa init -input=false
+      - run: terraform -chdir=envs/qa apply -input=false -auto-approve
+
+  # Production only on a manual run, after dev and qa applied cleanly. (On GitHub Enterprise or
+  # a public repo you can also add required reviewers to the `infra-prod` environment.)
+  apply-prod:
+    needs: apply-qa
+    if: github.event_name == 'workflow_dispatch' && contains(fromJSON(vars.TF_ENVIRONMENTS || '[]'), 'prod')
+    runs-on: ubuntu-latest
+    environment: infra-prod
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.1
+      - run: terraform -chdir=envs/prod init -input=false
+      - run: terraform -chdir=envs/prod apply -input=false -auto-approve

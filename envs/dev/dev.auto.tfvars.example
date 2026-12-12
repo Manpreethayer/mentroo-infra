@@ -1,0 +1,31 @@
+# Copy to dev.auto.tfvars (committed; no secrets). Same architecture as prod, smallest sizes.
+environment       = "dev"
+domain            = "dev.mentroo.com"
+certificate_arn   = "arn:aws:acm:ap-south-1:123456789012:certificate/..."
+github_owner      = "your-github-user-or-org"
+github_repository = "mentroo"
+# GitHub owner/repository IDs are discovered automatically for the OIDC trust policy.
+supabase_organization_id = "your-supabase-org-id"
+vercel_team_id           = "team_xxxxxxxx"
+email_from               = "support@mentroo.com"
+alarm_email              = "ops@example.com"
+# Cloudflare Turnstile site key (public). Set it together with turnstile_secret, or neither.
+turnstile_site_key = ""
+
+services = {
+  api    = { cpu = 256, memory = 512, min_count = 1, max_count = 2 }
+  collab = { cpu = 256, memory = 512, min_count = 1, max_count = 2 }
+}
+redis_node_type     = "cache.t4g.micro"
+redis_multi_az      = false
+single_nat_gateway  = true
+deletion_protection = false
+
+# Calls: cloudflare_sfu_app_id, cloudflare_sfu_app_secret, cloudflare_turn_key_id and
+# cloudflare_turn_api_token go in the HCP workspace, never here. See docs/setup.md.
+
+# Error reports (Sentry, see docs/setup.md "Error reports"). The web DSN and slugs aren't secret;
+# sentry_dsn_server and sentry_auth_token go in the HCP workspace.
+sentry_dsn_web     = ""
+sentry_org         = ""
+sentry_project_web = ""

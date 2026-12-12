@@ -1,0 +1,35 @@
+# Copy to prod.auto.tfvars (committed; no secrets).
+environment       = "prod"
+domain            = "mentroo.com"
+certificate_arn   = "arn:aws:acm:ap-south-1:123456789012:certificate/..."
+github_owner      = "your-github-user-or-org"
+github_repository = "mentroo"
+# GitHub owner/repository IDs are discovered automatically for the OIDC trust policy.
+
+supabase_organization_id = "your-supabase-org-id"
+vercel_team_id           = "team_xxxxxxxx"
+email_from               = "support@mentroo.com"
+alarm_email              = "ops@example.com"
+turnstile_site_key       = ""
+
+services = {
+  api    = { cpu = 512, memory = 1024, min_count = 2, max_count = 10 }
+  collab = { cpu = 512, memory = 1024, min_count = 2, max_count = 10 }
+}
+redis_node_type        = "cache.t4g.small"
+redis_multi_az         = true
+single_nat_gateway     = false # one NAT per AZ: survives an AZ outage
+deletion_protection    = true
+supabase_instance_size = "small"
+# Required reviewers on the `prod` GitHub environment only work for private repos on GitHub
+# Enterprise (or public repos). Otherwise leave empty: the manual "Release to production" run is
+# the gate. Find your id with: curl -s https://api.github.com/users/<you> | grep '"id"'
+release_reviewer_user_ids = []
+
+# Calls: the four Cloudflare secrets go in the HCP workspace, never here. See docs/setup.md.
+
+# Error reports (Sentry, see docs/setup.md "Error reports"). The web DSN and slugs aren't secret;
+# sentry_dsn_server and sentry_auth_token go in the HCP workspace.
+sentry_dsn_web     = ""
+sentry_org         = ""
+sentry_project_web = ""

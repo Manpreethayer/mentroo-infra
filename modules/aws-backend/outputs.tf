@@ -51,3 +51,7 @@ output "deploy_role_arn" {
 output "region" {
   value = local.region
 }
+
+output "log_retention_days" {
+  value = aws_cloudwatch_log_group.this["api"].retention_in_days
+}

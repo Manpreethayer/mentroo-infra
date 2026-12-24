@@ -81,7 +81,7 @@ draining and Redis failover are exercised before every release.
 
 1. GitHub Pro (Environments on private repos), two private repos, push both.
 2. Shared accounts and keys: domain on Cloudflare DNS, SendGrid, Supabase, Vercel, a GitHub
-   fine-grained token, optional Turnstile, HCP Terraform with a shared variable set and the
+   fine-grained token, Turnstile (required for production), HCP Terraform with a shared variable set and the
    repo settings `TF_API_TOKEN` / `TF_CLOUD_ORGANIZATION`.
 3. Per environment (dev first, then qa, then prod): AWS account, an IAM role HCP Terraform
    assumes via OIDC, an ACM certificate, Cloudflare Realtime credentials, the `mentroo-<env>`

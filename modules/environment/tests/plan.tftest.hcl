@@ -49,14 +49,11 @@ variables {
     api    = { cpu = 256, memory = 512, min_count = 1, max_count = 2 }
     collab = { cpu = 256, memory = 512, min_count = 1, max_count = 2 }
   }
-  redis_node_type           = "cache.t4g.micro"
-  redis_multi_az            = false
-  single_nat_gateway        = true
-  deletion_protection       = false
-  cloudflare_sfu_app_id     = "sfu-app-id-123"
-  cloudflare_sfu_app_secret = "sfu-app-secret-0123456789"
-  cloudflare_turn_key_id    = "turn-key"
-  cloudflare_turn_api_token = "turn-token"
+  redis_node_type     = "cache.t4g.micro"
+  redis_multi_az      = false
+  single_nat_gateway  = true
+  deletion_protection = false
+  # V1 must plan without optional media credentials.
 }
 
 run "plans" {
@@ -72,5 +69,54 @@ run "turnstile_needs_both_keys" {
   variables {
     turnstile_secret = "secret"
   }
-  expect_failures = [check.turnstile_pair]
+  expect_failures = [var.turnstile_secret]
+}
+
+run "turnstile_needs_server_key" {
+  command = plan
+  variables {
+    turnstile_site_key = "site"
+  }
+  expect_failures = [var.turnstile_secret]
+}
+
+run "production_requires_captcha" {
+  command = plan
+  variables {
+    environment = "prod"
+  }
+  expect_failures = [var.turnstile_site_key]
+}
+
+run "production_rejects_test_captcha" {
+  command = plan
+  variables {
+    environment        = "prod"
+    turnstile_site_key = "1x00000000000000000000AA"
+    turnstile_secret   = "test"
+  }
+  expect_failures = [var.turnstile_site_key]
+}
+
+run "production_rejects_test_secret" {
+  command = plan
+  variables {
+    environment        = "prod"
+    turnstile_site_key = "mock-site"
+    turnstile_secret   = "1x0000000000000000000000000000000AA"
+  }
+  expect_failures = [var.turnstile_secret]
+}
+
+run "production_retains_security_logs" {
+  command = plan
+  variables {
+    environment        = "prod"
+    turnstile_site_key = "mock-site"
+    turnstile_secret   = "mock-secret"
+  }
+  assert {
+    condition     = module.backend.log_retention_days == 180
+    error_message = "Production must retain API and collaboration logs for 180 days."
+  }
 }

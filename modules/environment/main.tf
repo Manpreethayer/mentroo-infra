@@ -103,11 +103,27 @@ variable "alarm_email" { type = string }
 variable "turnstile_site_key" {
   type    = string
   default = ""
+  validation {
+    condition = var.environment != "prod" || (
+      trimspace(var.turnstile_site_key) != "" &&
+      !can(regex("^[123]x0+[A-Z]{2}$", trimspace(var.turnstile_site_key)))
+    )
+    error_message = "Production requires a live Turnstile site key and its paired secret."
+  }
 }
 variable "turnstile_secret" {
   type      = string
   default   = ""
   sensitive = true
+  validation {
+    # With only the secret, Supabase demands a check the web app can't show: nobody could sign in.
+    condition     = nonsensitive((trimspace(var.turnstile_site_key) == "") == (trimspace(var.turnstile_secret) == ""))
+    error_message = "Set both turnstile_site_key and turnstile_secret, or neither."
+  }
+  validation {
+    condition     = var.environment != "prod" || !can(regex("^[123]x0+[A-Z]{2}$", trimspace(var.turnstile_secret)))
+    error_message = "Production cannot use a Turnstile test secret."
+  }
 }
 variable "cloudflare_sfu_app_id" {
   description = "Cloudflare Realtime SFU App ID (calls) for this environment."
@@ -122,7 +138,7 @@ variable "cloudflare_sfu_app_secret" {
   sensitive   = true
 }
 variable "cloudflare_turn_key_id" {
-  description = "Cloudflare Realtime TURN key id. Required in every deployed environment."
+  description = "Cloudflare Realtime TURN key id. Required only when audio calls are enabled."
   type        = string
   default     = ""
   sensitive   = true
@@ -163,14 +179,6 @@ variable "sentry_auth_token" {
   sensitive   = true
 }
 
-check "turnstile_pair" {
-  assert {
-    # With only the secret, Supabase demands a check the web app can't show: nobody could sign in.
-    condition     = nonsensitive((var.turnstile_site_key == "") == (var.turnstile_secret == ""))
-    error_message = "Set both turnstile_site_key and turnstile_secret, or neither."
-  }
-}
-
 locals {
   name          = "${var.name_prefix}-${var.environment}"
   web_url       = "https://${var.domain}"
@@ -201,6 +209,7 @@ module "backend" {
   collab_domain       = local.collab_domain
   certificate_arn     = var.certificate_arn
   web_url             = local.web_url
+  invite_from         = var.email_from
   supabase_url        = module.supabase.url
   alarm_email         = var.alarm_email
   services            = var.services
@@ -208,6 +217,7 @@ module "backend" {
   redis_multi_az      = var.redis_multi_az
   single_nat_gateway  = var.single_nat_gateway
   deletion_protection = var.deletion_protection
+  log_retention_days  = var.environment == "prod" ? 180 : 30
   github_repository   = module.github_identity.repository_subject
   github_environment  = var.environment
 
@@ -215,6 +225,7 @@ module "backend" {
 
   app_secrets = {
     database_url              = module.supabase.db_transaction_url
+    invite_smtp_url           = trimspace(var.sendgrid_api_key) == "" ? "" : "smtp://apikey:${urlencode(var.sendgrid_api_key)}@smtp.sendgrid.net:587"
     cloudflare_sfu_app_id     = var.cloudflare_sfu_app_id
     cloudflare_sfu_app_secret = var.cloudflare_sfu_app_secret
     cloudflare_turn_key_id    = var.cloudflare_turn_key_id

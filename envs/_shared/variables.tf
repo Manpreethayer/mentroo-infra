@@ -83,25 +83,25 @@ variable "turnstile_secret" {
   sensitive = true
 }
 variable "cloudflare_sfu_app_id" {
-  description = "Cloudflare Realtime SFU App ID (calls). Required in every deployed environment."
+  description = "Cloudflare Realtime SFU App ID (calls). Required only when audio calls are enabled."
   type        = string
   default     = ""
   sensitive   = true
 }
 variable "cloudflare_sfu_app_secret" {
-  description = "Cloudflare Realtime SFU App Secret. Required in every deployed environment."
+  description = "Cloudflare Realtime SFU App Secret. Required only when audio calls are enabled."
   type        = string
   default     = ""
   sensitive   = true
 }
 variable "cloudflare_turn_key_id" {
-  description = "Cloudflare Realtime TURN key id. Required in every deployed environment."
+  description = "Cloudflare Realtime TURN key id. Required only when audio calls are enabled."
   type        = string
   default     = ""
   sensitive   = true
 }
 variable "cloudflare_turn_api_token" {
-  description = "API token of that TURN key. Required in every deployed environment."
+  description = "API token of that TURN key. Required only when audio calls are enabled."
   type        = string
   default     = ""
   sensitive   = true

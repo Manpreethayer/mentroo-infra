@@ -93,16 +93,16 @@ resource "supabase_settings" "this" {
     security_captcha_secret   = var.turnstile_secret
 
     # A 6-digit code instead of a magic link (the app repo's supabase/templates/otp.html).
-    mailer_subjects_magic_link            = "Your Mentroo login code"
+    mailer_subjects_magic_link            = "Your Mentroo sign-in code"
     mailer_templates_magic_link_content   = file("${path.module}/templates/otp.html")
-    mailer_subjects_confirmation          = "Your Mentroo login code"
+    mailer_subjects_confirmation          = "Your Mentroo sign-in code"
     mailer_templates_confirmation_content = file("${path.module}/templates/otp.html")
 
     # Guests: people join a board from a link with just a name (anonymous sign-ins). A guest who
     # signs up confirms their email with the same code and keeps their boards.
     external_anonymous_users_enabled      = true
     rate_limit_anonymous_users            = var.guest_sign_ins_per_hour
-    mailer_subjects_email_change          = "Your Mentroo sign-up code"
+    mailer_subjects_email_change          = "Verify your email for Mentroo"
     mailer_templates_email_change_content = file("${path.module}/templates/otp.html")
   })
 }

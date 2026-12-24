@@ -252,9 +252,10 @@ resource "aws_secretsmanager_secret" "app" {
 resource "aws_secretsmanager_secret_version" "app" {
   secret_id = aws_secretsmanager_secret.app.id
   secret_string = jsonencode({
-    DATABASE_URL  = var.app_secrets.database_url
-    REDIS_URL     = "rediss://:${random_password.redis.result}@${aws_elasticache_replication_group.this.primary_endpoint_address}:6379"
-    INVITE_SECRET = random_password.invite.result
+    DATABASE_URL    = var.app_secrets.database_url
+    REDIS_URL       = "rediss://:${random_password.redis.result}@${aws_elasticache_replication_group.this.primary_endpoint_address}:6379"
+    INVITE_SECRET   = random_password.invite.result
+    INVITE_SMTP_URL = var.app_secrets.invite_smtp_url
     # Calls: the SFU app and TURN key stay server-side; browsers get short-lived credentials.
     CLOUDFLARE_SFU_APP_ID     = var.app_secrets.cloudflare_sfu_app_id
     CLOUDFLARE_SFU_APP_SECRET = var.app_secrets.cloudflare_sfu_app_secret
@@ -264,16 +265,10 @@ resource "aws_secretsmanager_secret_version" "app" {
   })
 
   lifecycle {
-    # The API refuses to start in production without the call credentials: fail the plan
-    # instead of a rollout.
+    # V1 uses email invitations. Calls are disabled, so no SFU or TURN key is needed.
     precondition {
-      condition = nonsensitive(
-        length(var.app_secrets.cloudflare_sfu_app_id) >= 8 &&
-        length(var.app_secrets.cloudflare_sfu_app_secret) >= 16 &&
-        var.app_secrets.cloudflare_turn_key_id != "" &&
-        var.app_secrets.cloudflare_turn_api_token != ""
-      )
-      error_message = "Set cloudflare_sfu_app_id, cloudflare_sfu_app_secret, cloudflare_turn_key_id and cloudflare_turn_api_token in the HCP Terraform workspace (the API refuses to start without them)."
+      condition     = nonsensitive(length(var.app_secrets.invite_smtp_url) > 0) && trimspace(var.invite_from) != ""
+      error_message = "Configure invitation SMTP and a verified sender before rollout."
     }
   }
 }
@@ -472,7 +467,7 @@ locals {
     { name = "SUPABASE_URL", value = var.supabase_url },
     { name = "APP_ENV", value = var.app_env },
   ]
-  secret_ref = { for k in ["DATABASE_URL", "REDIS_URL", "INVITE_SECRET", "CLOUDFLARE_SFU_APP_ID",
+  secret_ref = { for k in ["DATABASE_URL", "REDIS_URL", "INVITE_SECRET", "INVITE_SMTP_URL", "CLOUDFLARE_SFU_APP_ID",
     "CLOUDFLARE_SFU_APP_SECRET", "CLOUDFLARE_TURN_KEY_ID", "CLOUDFLARE_TURN_API_TOKEN", "SENTRY_DSN"] :
     k => "${aws_secretsmanager_secret.app.arn}:${k}::"
   }
@@ -481,6 +476,7 @@ locals {
     api = concat(local.common_env, [
       { name = "API_PORT", value = tostring(local.ports.api) },
       { name = "WEB_URL", value = var.web_url },
+      { name = "INVITE_FROM", value = var.invite_from },
       { name = "S3_REGION", value = local.region },
       { name = "S3_BUCKET_FILES", value = aws_s3_bucket.this["files"].bucket },
       { name = "S3_BUCKET_RECORDINGS", value = aws_s3_bucket.this["recordings"].bucket },
@@ -493,7 +489,7 @@ locals {
     ])
   }
   service_secrets = {
-    api = ["DATABASE_URL", "REDIS_URL", "INVITE_SECRET", "CLOUDFLARE_SFU_APP_ID",
+    api = ["DATABASE_URL", "REDIS_URL", "INVITE_SECRET", "INVITE_SMTP_URL", "CLOUDFLARE_SFU_APP_ID",
     "CLOUDFLARE_SFU_APP_SECRET", "CLOUDFLARE_TURN_KEY_ID", "CLOUDFLARE_TURN_API_TOKEN", "SENTRY_DSN"]
     collab = ["DATABASE_URL", "REDIS_URL", "SENTRY_DSN"]
   }
@@ -501,6 +497,8 @@ locals {
 
 resource "aws_ecs_task_definition" "this" {
   for_each = var.services
+
+  depends_on = [aws_secretsmanager_secret_version.app]
 
   family                   = "${var.name}-${each.key}"
   requires_compatibilities = ["FARGATE"]
@@ -536,8 +534,9 @@ resource "aws_ecs_task_definition" "this" {
   }])
 
   lifecycle {
-    # CI registers new revisions with the exact image SHA; Terraform must not roll them back.
-    ignore_changes = [container_definitions]
+    # Publish updated environment and secret bindings for the next CI deployment.
+    # The service below stays pinned to the revision chosen by CI.
+    create_before_destroy = true
   }
 }
 

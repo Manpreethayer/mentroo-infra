@@ -36,6 +36,11 @@ variable "certificate_arn" {
   type        = string
 }
 
+variable "invite_from" {
+  description = "Verified sender address for Mentroo board and collection invitations."
+  type        = string
+}
+
 variable "web_url" {
   description = "The web app's origin: CORS for the API and the storage buckets, and invite links."
   type        = string
@@ -97,6 +102,7 @@ variable "app_secrets" {
   description = "Secret app settings, stored in Secrets Manager and injected into containers."
   type = object({
     database_url              = string
+    invite_smtp_url           = string
     cloudflare_sfu_app_id     = string
     cloudflare_sfu_app_secret = string
     cloudflare_turn_key_id    = string

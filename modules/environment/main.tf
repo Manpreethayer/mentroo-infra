@@ -94,7 +94,20 @@ variable "sendgrid_api_key" {
   type      = string
   sensitive = true
 }
-variable "email_from" { type = string }
+variable "email_from" {
+  type = string
+  validation {
+    condition     = var.environment != "prod" || var.email_from == "notifications@mentroo.com"
+    error_message = "Set the production email_from to notifications@mentroo.com or remove the HCP override."
+  }
+}
+variable "email_reply_to" {
+  type = string
+  validation {
+    condition     = var.environment != "prod" || var.email_reply_to == "support@mentroo.com"
+    error_message = "Production invitation replies must go to support@mentroo.com."
+  }
+}
 variable "email_from_name" {
   type    = string
   default = "Mentroo"
@@ -210,6 +223,7 @@ module "backend" {
   certificate_arn     = var.certificate_arn
   web_url             = local.web_url
   invite_from         = var.email_from
+  invite_reply_to     = var.email_reply_to
   supabase_url        = module.supabase.url
   alarm_email         = var.alarm_email
   services            = var.services

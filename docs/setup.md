@@ -55,7 +55,12 @@ After rotating the key, restart API tasks to pick up the new secret. Keep
    the proxy **off** (grey cloud) → **Verify**.
 2. Settings → **API Keys** → Create API Key → **Restricted Access** → enable only **Mail Send**
    (Full Access) → name `mentroo-terraform`. Copy it (shown once). → **`sendgrid_api_key`**
-3. Use `support@mentroo.com` as the verified public sender and confirm replies reach the inbox.
+3. Verify the sending domain for `Mentroo <notifications@mentroo.com>`. Keep this address
+   send-only. Use `support@mentroo.com` for customer support and invitation replies.
+4. After deploying, inspect a board and a collection invitation. Both should have
+   `Reply-To: Mentroo Support <support@mentroo.com>`. Supabase SMTP has no separate
+   Reply-To setting. Verify the sign-in email links directly to the support inbox
+   and tells users to leave out their code. Do not forward sign-in codes.
 
 ### 2.3 Supabase (Postgres + Auth)
 
@@ -203,7 +208,10 @@ GitHub Actions has no access to ignored local files.
 
 Set `environment=prod`, `domain=mentroo.com`, `github_owner=<owner>` and
 `github_repository=mentroo-webapp`. Supply the ACM certificate ARN, Supabase organization,
-Vercel team, verified sender, alarm inbox and live Turnstile site key. Replace the
+Vercel team, alarm inbox and live Turnstile site key. The defaults are
+`email_from=notifications@mentroo.com` and `email_reply_to=support@mentroo.com`.
+Remove or update any old workspace overrides before planning. Apply the updated
+task definition before running the app deployment. Replace the
 `ops@example.com` placeholder with a monitored internal inbox in HCP. If the GitHub OIDC
 provider already exists in this AWS account set `create_github_oidc_provider=false`.
 

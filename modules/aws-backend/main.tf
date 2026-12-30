@@ -477,6 +477,7 @@ locals {
       { name = "API_PORT", value = tostring(local.ports.api) },
       { name = "WEB_URL", value = var.web_url },
       { name = "INVITE_FROM", value = var.invite_from },
+      { name = "INVITE_REPLY_TO", value = var.invite_reply_to },
       { name = "S3_REGION", value = local.region },
       { name = "S3_BUCKET_FILES", value = aws_s3_bucket.this["files"].bucket },
       { name = "S3_BUCKET_RECORDINGS", value = aws_s3_bucket.this["recordings"].bucket },

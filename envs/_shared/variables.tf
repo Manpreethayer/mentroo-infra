@@ -61,7 +61,16 @@ variable "vercel_function_region" {
   default = "bom1"
 }
 variable "vercel_team_id" { type = string }
-variable "email_from" { type = string }
+variable "email_from" {
+  description = "Verified SendGrid sender for Supabase codes and API invitations."
+  type        = string
+  default     = "notifications@mentroo.com"
+}
+variable "email_reply_to" {
+  description = "Monitored inbox for replies to board and collection invitations."
+  type        = string
+  default     = "support@mentroo.com"
+}
 variable "alarm_email" { type = string }
 variable "turnstile_site_key" {
   type    = string

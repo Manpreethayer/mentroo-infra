@@ -43,7 +43,8 @@ variables {
   vercel_function_region   = "bom1"
   vercel_api_token         = "token"
   sendgrid_api_key         = "key"
-  email_from               = "support@mentroo.com"
+  email_from               = "notifications@mentroo.com"
+  email_reply_to           = "support@mentroo.com"
   alarm_email              = "ops@example.com"
   services = {
     api    = { cpu = 256, memory = 512, min_count = 1, max_count = 2 }
@@ -106,6 +107,28 @@ run "production_rejects_test_secret" {
     turnstile_secret   = "1x0000000000000000000000000000000AA"
   }
   expect_failures = [var.turnstile_secret]
+}
+
+run "production_rejects_old_support_sender" {
+  command = plan
+  variables {
+    environment        = "prod"
+    email_from         = "support@mentroo.com"
+    turnstile_site_key = "mock-site"
+    turnstile_secret   = "mock-secret"
+  }
+  expect_failures = [var.email_from]
+}
+
+run "production_rejects_unmonitored_replies" {
+  command = plan
+  variables {
+    environment        = "prod"
+    email_reply_to     = "notifications@mentroo.com"
+    turnstile_site_key = "mock-site"
+    turnstile_secret   = "mock-secret"
+  }
+  expect_failures = [var.email_reply_to]
 }
 
 run "production_retains_security_logs" {

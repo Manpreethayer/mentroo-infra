@@ -41,6 +41,11 @@ variable "invite_from" {
   type        = string
 }
 
+variable "invite_reply_to" {
+  description = "Monitored inbox for replies to board and collection invitations."
+  type        = string
+}
+
 variable "web_url" {
   description = "The web app's origin: CORS for the API and the storage buckets, and invite links."
   type        = string

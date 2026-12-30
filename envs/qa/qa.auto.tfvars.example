@@ -8,7 +8,8 @@ github_repository = "mentroo-webapp"
 # GitHub owner/repository IDs are discovered automatically for the OIDC trust policy.
 supabase_organization_id = "your-supabase-org-id"
 vercel_team_id           = "team_xxxxxxxx"
-email_from               = "support@mentroo.com"
+email_from               = "notifications@mentroo.com"
+email_reply_to           = "support@mentroo.com"
 alarm_email              = "ops@example.com"
 turnstile_site_key       = ""
 

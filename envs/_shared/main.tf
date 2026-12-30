@@ -23,6 +23,7 @@ module "environment" {
   vercel_api_token                  = var.vercel_api_token
   sendgrid_api_key                  = var.sendgrid_api_key
   email_from                        = var.email_from
+  email_reply_to                    = var.email_reply_to
   alarm_email                       = var.alarm_email
   turnstile_site_key                = var.turnstile_site_key
   turnstile_secret                  = var.turnstile_secret

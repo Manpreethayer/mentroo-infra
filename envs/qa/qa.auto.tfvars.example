@@ -1,10 +1,10 @@
-# Copy to qa.auto.tfvars (committed; no secrets). Production's topology: at least two of each
+# Use these inputs in the HCP workspace. Keep real tfvars private. Production's topology: at least two of each
 # service and Multi-AZ Redis, so cross-task sync, rolling deploys and failover are exercised.
 environment       = "qa"
 domain            = "qa.mentroo.com"
 certificate_arn   = "arn:aws:acm:ap-south-1:123456789012:certificate/..."
 github_owner      = "your-github-user-or-org"
-github_repository = "mentroo"
+github_repository = "mentroo-webapp"
 # GitHub owner/repository IDs are discovered automatically for the OIDC trust policy.
 supabase_organization_id = "your-supabase-org-id"
 vercel_team_id           = "team_xxxxxxxx"
@@ -12,7 +12,7 @@ email_from               = "support@mentroo.com"
 alarm_email              = "ops@example.com"
 turnstile_site_key       = ""
 
-# dev already created the GitHub OIDC provider if qa shares its AWS account.
+# Reuse the existing GitHub OIDC provider when sharing an AWS account.
 create_github_oidc_provider = false
 
 services = {

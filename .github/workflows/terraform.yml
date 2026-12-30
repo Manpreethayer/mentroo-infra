@@ -1,19 +1,19 @@
 name: Terraform
 
-# PR: format, validate and plan each enabled environment (plan output goes to the run summary).
-# main: apply dev, then qa. prod is applied only when you run this workflow by hand
-# (Actions → Terraform → Run workflow): that manual run is the production approval gate.
-# State, locking and secrets live in HCP Terraform workspaces.
-#
-# Repository variable TF_ENVIRONMENTS (JSON list) says which environments exist yet, so they can
-# be brought up one at a time: '["dev"]', then '["dev","qa"]', then '["dev","qa","prod"]'.
-# Unset = only validate.
-
+# TF_ENVIRONMENTS = ["prod"] selects production alone. Unset only validates.
+# Restore ["dev","qa","prod"] to require successful dev and QA applies before prod.
 on:
   pull_request:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Review the production plan in HCP before choosing apply
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply]
 
 concurrency:
   group: terraform-${{ github.ref }}
@@ -23,90 +23,94 @@ permissions:
   contents: read
 
 env:
-  TF_CLOUD_ORGANIZATION: ${{ vars.TF_CLOUD_ORGANIZATION }}
-  TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
   TF_IN_AUTOMATION: "true"
 
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.targets.outputs.mode }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: targets
+        env:
+          TF_ENVIRONMENTS: ${{ vars.TF_ENVIRONMENTS }}
+        run: bash scripts/targets.sh >> "$GITHUB_OUTPUT"
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.17.1
       - run: terraform fmt -check -recursive
-      - name: Validate
+      - run: bash scripts/test-workflow.sh
+      - name: Validate without remote state
         run: |
+          set -euo pipefail
           for env in envs/dev envs/qa envs/prod; do
-            terraform -chdir=$env init -backend=false -input=false
+            terraform -chdir=$env init -backend=false -input=false -lockfile=readonly
             terraform -chdir=$env validate
           done
       - name: Module tests (mock providers, no credentials)
         run: |
+          set -euo pipefail
           for mod in modules/github-identity modules/environment; do
             terraform -chdir=$mod init -backend=false -input=false
             terraform -chdir=$mod test
           done
 
-  plan:
-    if: github.event_name == 'pull_request' && vars.TF_ENVIRONMENTS != ''
-    needs: validate
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        env: ${{ fromJSON(vars.TF_ENVIRONMENTS) }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: 1.17.1
-          terraform_wrapper: false
-      - run: terraform -chdir=envs/${{ matrix.env }} init -input=false
-      - name: Plan
-        run: |
-          terraform -chdir=envs/${{ matrix.env }} plan -input=false -no-color | tee plan.txt
-          { echo "### Plan: ${{ matrix.env }}"; echo '```'; tail -n 60 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
   apply-dev:
-    if: >-
-      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-      && contains(fromJSON(vars.TF_ENVIRONMENTS || '[]'), 'dev')
     needs: validate
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'apply')) &&
+      contains(fromJSON('["dev","qa","staged"]'), needs.validate.outputs.mode)
     runs-on: ubuntu-latest
     environment: infra-dev
     steps:
       - uses: actions/checkout@v5
-      - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: 1.17.1
-      - run: terraform -chdir=envs/dev init -input=false
-      - run: terraform -chdir=envs/dev apply -input=false -auto-approve
+          persist-credentials: false
+      - uses: ./.github/actions/terraform
+        with:
+          target: dev
+          operation: apply
+          organization: ${{ vars.TF_CLOUD_ORGANIZATION }}
+          token: ${{ secrets.TF_API_TOKEN }}
 
   apply-qa:
-    needs: apply-dev
-    if: contains(fromJSON(vars.TF_ENVIRONMENTS || '[]'), 'qa')
+    needs: [validate, apply-dev]
+    if: needs.validate.outputs.mode == 'qa' || needs.validate.outputs.mode == 'staged'
     runs-on: ubuntu-latest
     environment: infra-qa
     steps:
       - uses: actions/checkout@v5
-      - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: 1.17.1
-      - run: terraform -chdir=envs/qa init -input=false
-      - run: terraform -chdir=envs/qa apply -input=false -auto-approve
+          persist-credentials: false
+      - uses: ./.github/actions/terraform
+        with:
+          target: qa
+          operation: apply
+          organization: ${{ vars.TF_CLOUD_ORGANIZATION }}
+          token: ${{ secrets.TF_API_TOKEN }}
 
-  # Production only on a manual run, after dev and qa applied cleanly. (On GitHub Enterprise or
-  # a public repo you can also add required reviewers to the `infra-prod` environment.)
-  apply-prod:
-    needs: apply-qa
-    if: github.event_name == 'workflow_dispatch' && contains(fromJSON(vars.TF_ENVIRONMENTS || '[]'), 'prod')
+  production:
+    name: Production ${{ inputs.operation }}
+    needs: [validate, apply-dev, apply-qa]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+      needs.validate.result == 'success' &&
+      (needs.validate.outputs.mode == 'direct' ||
+       (needs.validate.outputs.mode == 'staged' &&
+        (inputs.operation == 'plan' || (needs.apply-dev.result == 'success' && needs.apply-qa.result == 'success'))))
     runs-on: ubuntu-latest
     environment: infra-prod
     steps:
       - uses: actions/checkout@v5
-      - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: 1.17.1
-      - run: terraform -chdir=envs/prod init -input=false
-      - run: terraform -chdir=envs/prod apply -input=false -auto-approve
+          persist-credentials: false
+      - uses: ./.github/actions/terraform
+        with:
+          target: prod
+          operation: ${{ inputs.operation }}
+          organization: ${{ vars.TF_CLOUD_ORGANIZATION }}
+          token: ${{ secrets.TF_API_TOKEN }}

@@ -5,3 +5,10 @@ crash.log
 *.tfplan
 .terraform.lock.hcl.bak
 *.auto.tfvars.local
+*.tfvars
+*.tfvars.json
+*.tfplan.*
+.terraformrc
+credentials.tfrc.json
+.env
+.env.*

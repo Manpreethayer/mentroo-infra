@@ -1,10 +1,8 @@
 # mentroo-infra
 
-Terraform for Mentroo's hosted environments. **dev, qa and prod run the same architecture, from
-the same code**: `envs/<env>` are identical roots (shared files are symlinks to `envs/_shared`)
-that call one module, `modules/environment`. The only differences are in `<env>.auto.tfvars`:
-sizes and safeguards. What passes QA is what runs in production. The app lives in its own
-repository (`mentroo`), which deploys onto what this creates.
+Start with one production environment. The `envs/prod`, `envs/dev` and `envs/qa` roots
+share code via `envs/_shared` and `modules/environment`. Each uses a distinct HCP workspace.
+The app lives in `<owner>/mentroo-webapp`.
 
 | Piece | Service | Same in every environment |
 |---|---|---|
@@ -75,34 +73,26 @@ draining and Redis failover are exercised before every release.
 - **CI access:** a GitHub OIDC deploy role that only the app repo's matching GitHub environment
   can assume, with least-privilege permissions. No AWS keys are stored in GitHub.
 
-## One-time setup
+## Deployment
 
-**Step-by-step: [docs/setup.md](docs/setup.md).** In short:
+See [the setup guide](docs/setup.md). For the first launch use only `mentroo-prod` in HCP,
+`infra-prod` in this GitHub repository and `prod` in the app repository.
 
-1. GitHub Pro (Environments on private repos), two private repos, push both.
-2. Shared accounts and keys: domain on Cloudflare DNS, SendGrid, Supabase, Vercel, a GitHub
-   fine-grained token, Turnstile (required for production), HCP Terraform with a shared variable set and the
-   repo settings `TF_API_TOKEN` / `TF_CLOUD_ORGANIZATION`.
-3. Per environment (dev first, then qa, then prod): AWS account, an IAM role HCP Terraform
-   assumes via OIDC, an ACM certificate, Cloudflare Realtime credentials, the `mentroo-<env>`
-   workspace, `<env>.auto.tfvars`, apply, DNS wiring, then the first app deploy.
+| Mode | Infra variable `TF_ENVIRONMENTS` | App variable `DEPLOY_ENVIRONMENTS` |
+|---|---|---|
+| Initial checks | Unset | Unset |
+| Production only | `["prod"]` | `["prod"]` |
+| Staged rollout later | `["dev","qa","prod"]` | `["dev","qa"]` |
 
-The repository variable `TF_ENVIRONMENTS` (e.g. `["dev"]`) lists the environments that exist,
-so they can be brought up one at a time. The app repo has the same switch,
-`DEPLOY_ENVIRONMENTS`.
+Pull requests run credential-free validation and mock tests. Production-only pushes to
+`main` validate infrastructure and build app images. Release operators run **Terraform**
+on `main` with **plan**, review the private HCP run, then explicitly select **apply**.
+The first apply creates ECS services before the images exist in ECR. The app's manual
+**Release to production** workflow copies the images and deploys them.
 
-The first apply creates task definitions pointing at the image tag `main`, which doesn't exist
-in ECR yet, so services can't start. That's expected: the first deploy from the app repo
-copies real images in and rolls them out.
-
-## Workflow
-
-- **Pull request:** `terraform fmt -check`, `validate`, the module tests (mock providers), and
-  a `plan` for each environment in `TF_ENVIRONMENTS`, posted to the run summary.
-- **Merge to `main`:** apply dev, then qa.
-- **prod:** applied only when you run the workflow by hand (Actions → Terraform → Run
-  workflow). Required reviewers on GitHub Environments need GitHub Enterprise for private
-  repos, so the manual run is the approval.
+In staged mode, pushes apply dev and then QA. A manual apply requires both to succeed before
+production. The app then requires a matching live QA revision. Removing an environment from
+a variable does not destroy resources.
 
 **Before committing:** format with Terraform (CI rejects unformatted files, including
 `*.auto.tfvars`).

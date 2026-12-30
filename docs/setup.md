@@ -1,8 +1,7 @@
-# Setup runbook: from two local repos to running environments
+# Mentroo deployment runbook
 
-Follow this top to bottom. Bring environments up **one at a time**: do every step for **dev**,
-check it works, then repeat Part 3 for **qa**, then **prod**. You can stop after dev for as
-long as you like (≈ $85/month of AWS).
+For V1 configure **prod only**. Use `prod` for `<env>` and `mentroo.com` for `<host>`.
+Keep access restricted during first-deployment checks. Production writes affect real data.
 
 Never paste a token, key or secret into chat, code or a commit. They only go into the places
 named below (HCP Terraform, GitHub settings).
@@ -11,39 +10,27 @@ named below (HCP Terraform, GitHub settings).
 
 | Placeholder | Meaning | Example |
 |---|---|---|
-| `<owner>` | Your GitHub user (or org) name | `mentroo` |
+| `<owner>` | GitHub account or organisation that owns both repositories | `your-github-user-or-org` |
 | `<org>` | Your HCP Terraform organization name | `mentroo` |
 | `<root>` | Your domain | `mentroo.com` |
-| `<env>` | `dev`, `qa` or `prod` | `dev` |
-| `<host>` | The environment's web host: `dev.<root>`, `qa.<root>`, or `<root>` for prod | `dev.mentroo.com` |
+| `<env>` | `dev`, `qa` or `prod` | `prod` |
+| `<host>` | The environment's web host: `dev.<root>`, `qa.<root>`, or `<root>` for prod | `mentroo.com` |
 | `<account-id>` | 12-digit AWS account id (top-right menu in the AWS console) | `123456789012` |
 
 ---
 
-## Part 1: GitHub (once, ~15 min)
+## Part 1. Public GitHub repositories
 
-1. **Upgrade your GitHub account to Pro** (github.com → Settings → Billing and plans, $4/month).
-   The pipelines use GitHub *Environments* with secrets; on private repos GitHub Free doesn't
-   have them. (If the repos will belong to a GitHub organization, the org needs the Team plan
-   instead.)
-2. **Create two empty private repositories** at github.com/new: `mentroo` and
-   `mentroo-infra`. Don't add a README, .gitignore or license.
-3. **Push the app repo.** Its first run only verifies the code and builds images, because no
-   environment is enabled yet.
-
-   ```bash
-   cd ~/Desktop/Mentroo && git remote add origin https://github.com/<owner>/mentroo.git && git push -u origin main
-   ```
-
-4. **Push the infra repo.** Its first run only validates and tests.
-
-   ```bash
-   cd ~/Desktop/mentroo-infra && git remote add origin https://github.com/<owner>/mentroo-infra.git && git push -u origin main
-   ```
-
-5. Check both repos' **Actions** tabs: the runs should be green.
-
----
+1. Use `<owner>/mentroo-webapp` and `<owner>/mentroo-infra`. The owner appears in public
+   repository URLs. Check the destination and commit author identity before pushing. Review the snapshots
+   and any history being published for secrets and personal information. A clean initial snapshot
+   has a new SHA. Always use the full SHA from the remote build.
+2. Leave deployment variables unset for the first push to `main`. Verify both Actions runs.
+   Protect `main`, restrict writes and workflow changes, and require successful checks for merges.
+3. Create the GitHub Environment `infra-prod` in the infra repo. Restrict deployments to branch
+   `main`. Terraform creates the app's `prod` environment with the same branch restriction.
+4. Both production workflows require manual dispatch. Only add an independent reviewer.
+   A solo operator cannot approve a deployment when self-review is disabled.
 
 ## Part 2: Accounts and keys shared by all environments (once, ~1 hour)
 
@@ -68,17 +55,16 @@ After rotating the key, restart API tasks to pick up the new secret. Keep
    the proxy **off** (grey cloud) → **Verify**.
 2. Settings → **API Keys** → Create API Key → **Restricted Access** → enable only **Mail Send**
    (Full Access) → name `mentroo-terraform`. Copy it (shown once). → **`sendgrid_api_key`**
-3. Since `<root>` is authenticated, use `no-reply@<root>` as `email_from` in every environment.
+3. Use `support@mentroo.com` as the verified public sender and confirm replies reach the inbox.
 
 ### 2.3 Supabase (Postgres + Auth)
 
-1. supabase.com/dashboard → create an organization `mentroo` (Free plan for now).
+1. In the Supabase dashboard, select or create the production organization.
 2. Organization → **Settings** → copy the **Organization slug**. → **`supabase_organization_id`**
 3. Avatar → **Account preferences → Access Tokens** → Generate new token `hcp-terraform`.
    → **`SUPABASE_ACCESS_TOKEN`**
 
-The Free plan allows 2 active projects (dev + qa). Free projects pause after a week without
-traffic; restore them from the dashboard. Upgrade the organization to Pro before prod.
+Confirm that the organization supports the production compute size and recovery settings.
 
 ### 2.4 Vercel (web app)
 
@@ -91,16 +77,15 @@ traffic; restore them from the dashboard. Upgrade the organization to Pro before
 github.com → Settings → Developer settings → **Fine-grained tokens** → Generate new token:
 
 - Name `hcp-terraform`, expiration 1 year (set a reminder to rotate it).
-- Resource owner: `<owner>`. Repository access: **Only select repositories → `mentroo`**.
+- Resource owner: `<owner>`. Repository access: **Only select repositories → `mentroo-webapp`**.
 - Repository permissions, **Read and write**: Administration, Environments, Secrets, Variables.
 
 → **`GITHUB_TOKEN`**. Also note **`GITHUB_OWNER`** = `<owner>`.
 
 ### 2.6 Cloudflare Turnstile (bot check on sign-in and guest joins, required for production)
 
-dash.cloudflare.com → **Turnstile** → Add widget → name `mentroo` → hostnames `dev.<root>`,
-`qa.<root>`, `<root>` → mode Managed → Create.
-→ **`turnstile_site_key`** (not secret) and **`turnstile_secret`**. Use a live pair for hosted QA and production.
+Create a Managed Turnstile widget for `mentroo.com`. Use its public site key
+and store the corresponding secret as sensitive in the production workspace.
 Terraform rejects partial pairs, and production rejects missing and known test keys. Use separate
 widgets per environment. Check sign-in and guest joins with the actual deployed hostname.
 
@@ -118,38 +103,30 @@ widgets per environment. Check sign-in and guest joins with the actual deployed 
    | Environment variable | `GITHUB_OWNER` | ❌ |
    | Terraform variable | `vercel_api_token` | ✅ |
    | Terraform variable | `sendgrid_api_key` | ✅ |
-   | Terraform variable | `turnstile_secret` (required in prod) | ✅ |
 
-3. Organization **Settings → API tokens → Team Tokens** → create a token for team `owners`.
-   → **`TF_API_TOKEN`**
+3. Create a team token with access to the intended workspace only. Use a separate token
+   for each future environment. Attach shared variable sets only to trusted workspaces.
 
-### 2.8 Infra repo settings (GitHub → `mentroo-infra` → Settings → Secrets and variables → Actions)
+### 2.8 Infra repository settings
 
-- **Secrets** tab → New repository secret `TF_API_TOKEN` = the token from 2.7.3.
-- **Variables** tab → New repository variable `TF_CLOUD_ORGANIZATION` = `<org>`.
-- (`TF_ENVIRONMENTS` comes in Part 3, when the first environment is ready.)
+- In **Settings → Environments → infra-prod**, save the token as environment secret
+  `TF_API_TOKEN`. Remove any old repository-level copy after verifying the new setup.
+- Set repository variable `TF_CLOUD_ORGANIZATION` to `<org>`. Leave `TF_ENVIRONMENTS` unset until 3.7.
 
----
-
-## Part 3: One environment (do it for dev; repeat for qa, then prod; ~1 hour each)
+## Part 3. Configure production
 
 ### 3.1 AWS account
 
-- **dev:** your AWS account. Sign in as an IAM user or Identity Center user with admin rights
-  (not the root user). Pick region **Asia Pacific (Mumbai) ap-south-1** top-right.
-- **qa:** the same account is fine. Keep `create_github_oidc_provider = false` in
-  `qa.auto.tfvars` (dev already creates it) and skip step 3.2.1.
-- **prod (recommended: its own account):** AWS console → **AWS Organizations** → Add an AWS
-  account → Create, name `mentroo-prod`. Open it via the account menu → **Switch role** →
-  account id of the new account, role `OrganizationAccountAccessRole`.
+Select the intended AWS account and Mumbai (`ap-south-1`). Use an IAM role or Identity Center
+session. Check for existing HCP and GitHub OIDC providers before creating either integration.
 
 ### 3.2 Let HCP Terraform into this AWS account (no stored AWS keys)
 
 1. **Once per AWS account:** IAM → **Identity providers** → Add provider → OpenID Connect →
    Provider URL `https://app.terraform.io`, Audience `aws.workload.identity` → Add provider.
 2. IAM → **Roles** → Create role → **Web identity** → Identity provider `app.terraform.io`,
-   audience `aws.workload.identity` → Next → attach **AdministratorAccess** (Terraform creates
-   networks, IAM roles, etc.) → name `mentroo-terraform-<env>` → Create.
+   audience `aws.workload.identity` → Next → name `mentroo-terraform-<env>`. Restrict trust as
+   shown below before granting the role permissions to provision the resources in this stack.
 3. Open the role → **Trust relationships → Edit trust policy** and replace it with (fill in
    `<account-id>`, `<org>`, `<env>`):
 
@@ -207,6 +184,7 @@ Browsers only ever get short-lived credentials from the API.
    |---|---|---|---|
    | Environment variable | `TFC_AWS_PROVIDER_AUTH` | `true` | ❌ |
    | Environment variable | `TFC_AWS_RUN_ROLE_ARN` | role ARN from 3.2 | ❌ |
+   | Terraform variable | `turnstile_secret` | production widget secret | ✅ |
    | Terraform variable | `cloudflare_sfu_app_id` | optional for V1, from 3.4 | ✅ |
    | Terraform variable | `cloudflare_sfu_app_secret` | optional for V1, from 3.4 | ✅ |
    | Terraform variable | `cloudflare_turn_key_id` | optional for V1, from 3.4 | ✅ |
@@ -215,15 +193,19 @@ Browsers only ever get short-lived credentials from the API.
 4. Organization **Settings → Variable sets → `mentroo-shared`** → add workspace
    `mentroo-<env>` → Save.
 
-### 3.6 Environment config (committed; contains no secrets)
+### 3.6 Environment inputs
 
-```bash
-cd ~/Desktop/mentroo-infra && cp envs/<env>/<env>.auto.tfvars.example envs/<env>/<env>.auto.tfvars
-```
+Use [prod.auto.tfvars.example](../envs/prod/prod.auto.tfvars.example) as the input list.
+Add the values as **Terraform variables** in HCP workspace `mentroo-prod`. Enter strings
+without quotes. Enable HCL for objects, lists, booleans and numbers. Review sizing,
+deletion protection and costs before applying. Keep real tfvars out of the public repo.
+GitHub Actions has no access to ignored local files.
 
-Edit `envs/<env>/<env>.auto.tfvars`: `domain` = `<host>`, `certificate_arn`, `github_owner`,
-`supabase_organization_id`, `vercel_team_id`, `email_from`, `alarm_email` (a real inbox), plus
-`turnstile_site_key` from step 2.6 when configured (required in prod).
+Set `environment=prod`, `domain=mentroo.com`, `github_owner=<owner>` and
+`github_repository=mentroo-webapp`. Supply the ACM certificate ARN, Supabase organization,
+Vercel team, verified sender, alarm inbox and live Turnstile site key. Replace the
+`ops@example.com` placeholder with a monitored internal inbox in HCP. If the GitHub OIDC
+provider already exists in this AWS account set `create_github_oidc_provider=false`.
 
 Terraform discovers the numeric owner and repository IDs from `github_owner` and
 `github_repository` with the existing `GITHUB_TOKEN`; there are no IDs to copy. The deploy role
@@ -231,24 +213,16 @@ trusts `repo:<owner>@<owner_id>/<repo>@<repository_id>:environment:<env>`. For a
 repository still using legacy name-only OIDC subjects, set
 `github_oidc_use_immutable_subject = false`.
 
-### 3.7 Apply
+### 3.7 Review and apply
 
-1. GitHub → `mentroo-infra` → Settings → Secrets and variables → Actions → **Variables** →
-   set `TF_ENVIRONMENTS` to the environments that exist now: `["dev"]`, later
-   `["dev","qa"]`, then `["dev","qa","prod"]`.
-2. Open a pull request with the tfvars file:
-
-   ```bash
-   git switch -c env/<env> && git add envs/<env>/<env>.auto.tfvars && git commit -m "feat: configure <env>" && git push -u origin env/<env>
-   ```
-
-   Open the PR on GitHub. The **plan** job shows what will be created in the run summary.
-3. Merge the PR. **dev/qa** apply automatically. **prod** only applies when you run it by
-   hand: Actions → **Terraform** → Run workflow (branch `main`). That manual run is the
-   approval.
-4. Watch it in HCP Terraform (workspace → Runs). The first apply takes ~15–20 minutes (Redis
-   and NAT are slow). ECS services can't start yet because no image is deployed: that's
-   expected until 3.9.
+1. Set infra repository variable `TF_ENVIRONMENTS` to `["prod"]`.
+2. Run **Actions → Terraform** on `main` with **plan**. Review resource changes, costs,
+   region, domains, deletion risks and backups in the private HCP workspace `mentroo-prod`.
+   Public logs omit plan contents. Pull requests only validate and run mock tests.
+3. Verify the commit and workspace settings are unchanged. Run **Terraform** again on
+   `main` with **apply** only when ready. Apply computes a fresh plan and auto-approves it.
+   If anything changed, run and review a new plan first. Monitor the private run in HCP.
+4. On the first apply, ECS may have no images until the app release in 3.9.
 
 ### 3.8 Wire up the outputs
 
@@ -264,39 +238,47 @@ HCP Terraform → workspace `mentroo-<env>` → **Overview → Outputs** shows `
 3. **Alarm email:** open the "AWS Notification – Subscription Confirmation" mail sent to
    `alarm_email` → Confirm subscription.
 
-### 3.9 First app deploy
+### 3.9 First app release
 
-1. GitHub → `mentroo` → Settings → Secrets and variables → Actions → **Variables** → set
-   `DEPLOY_ENVIRONMENTS` to the deployable environments: `["dev"]`, later `["dev","qa"]`.
-   (prod is never in this list; it's released by hand, see below.)
-2. Actions → **Deploy** → Run workflow (branch `main`). It builds images, copies them to this
-   environment's ECR, migrates the database, rolls out ECS, deploys the web app and checks the
-   running version. From now on, every merge to `main` does this automatically.
-3. **prod:** Actions → **Release to production** → paste the full commit SHA that's running in
-   QA → Run.
+1. Set `DEPLOY_ENVIRONMENTS` in `mentroo-webapp` to `["prod"]`. Each push to `main`
+   runs CI and builds both service images. Verify **Deploy** and run **End-to-end** on the
+   intended revision before approval.
+2. Complete the pre-release checklist below. In **Settings → Environments → prod**, set
+   `LAUNCH_APPROVED_SHA` to the approved full SHA from the successful build.
+3. Run **Release to production** on `main` using that same SHA. It checks the build,
+   approval and policy status before using AWS credentials. It checks task settings, builds
+   the web app, migrates the database, checks the Data API and verifies ECS and web revisions.
+4. For rollback, verify database compatibility and image availability. Reapprove the previous
+   successful main SHA and release it manually. Leave additive migrations in place.
 
-### 3.10 Check it
+### 3.10 Verify before announcing
 
-1. Open `https://<host>` and sign in with an email code (the email arrives from SendGrid).
-2. Start a board, add an image, record a short session and play it back.
-3. Add a PDF to your library and open it (the upload goes straight to S3).
-4. Open the board's invite link in a second browser (or a private window) as a guest, on a
-   different network if you can (a phone on mobile data), join the call from both and draw
-   from both.
+Use synthetic accounts to check email, invitations, guest access, two-way drawing, uploads,
+offline recovery and publishing. Verify monitoring, backups and the release header.
+Follow the app's `docs/v1-launch-review.md`. Keep destructive drills and load tests isolated.
 
----
+### 3.11 Add dev and QA later
+
+Repeat Part 3 for `dev` and `qa` with separate HCP workspaces, credentials, databases,
+domains, GitHub Environments `infra-dev` and `infra-qa`, and the matching input lists.
+Only one workspace per AWS account should create each shared OIDC provider.
+Set `TF_ENVIRONMENTS` to `["dev","qa","prod"]` and push a reviewed infrastructure change
+to main to provision dev followed by QA. Then set the app's `DEPLOY_ENVIRONMENTS` to
+`["dev","qa"]` and run **Deploy** on main. Verify both environments. Production remains
+manual and now requires the exact live QA SHA. A manual infrastructure apply runs dev
+and QA before production. Manual plan reviews only production.
 
 ## Before prod specifically
 
 - Supabase organization on **Pro** (prod uses `supabase_instance_size = "small"`).
 - Vercel **Pro** (Hobby is for non-commercial use).
-- Exercise the enabled V1 features in QA, including Safari/iOS, stylus input, invitations,
+- Exercise V1 locally and in QA when available, including Safari/iOS, stylus input, invitations,
   live drawing, offline recovery and sign-in. Keep calls and recordings disabled for V1.
 - Check the app repo’s `docs/security-and-privacy.md`. Restrict QA access separately. Verify
   the production API and collaboration log groups retain 180 days in India. Dev and QA use
   30 days by default. Inventory other log sources and arrange any required exports.
 - Confirm operator and grievance details, working inboxes, policy approval, effective date and
-  `draft: false` in `apps/web/src/lib/legal-config.json`. After hosted verification set the app
+  `draft: false` in `apps/web/src/lib/legal-config.json`. After release approval set the app
   repo’s protected prod environment variable `LAUNCH_APPROVED_SHA` to the approved full SHA.
 
 ## Error reports (Sentry)
@@ -311,21 +293,21 @@ security policy stays strict and ad blockers don't drop them.
    **`mentroo-server`** (Node.js). One pair serves every environment: reports are tagged `dev`,
    `qa` or `prod`.
 2. Each project → **Settings → Client Keys (DSN)** → copy the DSN.
-   - `mentroo-web`'s DSN → **`sentry_dsn_web`** in each `<env>.auto.tfvars` (it's public anyway).
+   - `mentroo-web`'s DSN → **`sentry_dsn_web`** in each HCP workspace.
    - `mentroo-server`'s DSN → **`sentry_dsn_server`**, a sensitive Terraform variable in the
      `mentroo-shared` variable set.
 3. Readable stack traces (optional, recommended): **Settings → Auth Tokens** → create a token with
    scope `project:releases` → **`sentry_auth_token`** (sensitive, in `mentroo-shared`), and set
-   `sentry_org` (organization slug) and `sentry_project_web = "mentroo-web"` in the tfvars. The
+   `sentry_org` (organization slug) and `sentry_project_web = "mentroo-web"` in the workspace. The
    deploy then uploads the web app's source maps and deletes them from the build.
 4. Apply, then deploy (the web app reads its DSN at build time).
 5. **Alerts** (Sentry → Alerts → Create alert), for both projects:
    - **A new issue** in `prod` → email (and Slack, if you use it).
    - **More than 50 events in 5 minutes** in `prod` → email: something broke for many people.
    - **A resolved issue comes back** (regression) → email.
-6. **Check it, in QA:** open `https://qa.<root>/` and run
+6. **Check the selected environment.** Open `https://<host>/` and run
    `setTimeout(() => { throw new Error('sentry check') })` in the browser console. Within a minute
-   the error shows in `mentroo-web` with `environment: qa` and the deployed commit as its release.
+   the error shows in `mentroo-web` with the matching environment and the deployed commit as its release.
    For the servers, a 500 from the API or a failed board save appears in `mentroo-server`.
 
 ## Rotating keys

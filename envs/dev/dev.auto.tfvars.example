@@ -1,9 +1,9 @@
-# Copy to dev.auto.tfvars (committed; no secrets). Same architecture as prod, smallest sizes.
+# Use these inputs in the HCP workspace. Keep real tfvars private. Same architecture as prod, smallest sizes.
 environment       = "dev"
 domain            = "dev.mentroo.com"
 certificate_arn   = "arn:aws:acm:ap-south-1:123456789012:certificate/..."
 github_owner      = "your-github-user-or-org"
-github_repository = "mentroo"
+github_repository = "mentroo-webapp"
 # GitHub owner/repository IDs are discovered automatically for the OIDC trust policy.
 supabase_organization_id = "your-supabase-org-id"
 vercel_team_id           = "team_xxxxxxxx"

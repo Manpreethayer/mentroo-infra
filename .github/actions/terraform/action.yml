@@ -1,0 +1,29 @@
+name: Run Terraform privately
+description: Run one trusted HCP workspace operation without publishing plans or outputs
+inputs:
+  target:
+    required: true
+    description: Terraform environment
+  operation:
+    required: true
+    description: plan or apply
+  organization:
+    required: true
+    description: HCP Terraform organization
+  token:
+    required: true
+    description: HCP Terraform workspace token
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: 1.17.1
+        terraform_wrapper: false
+    - shell: bash
+      env:
+        TF_TOKEN_app_terraform_io: ${{ inputs.token }}
+        TF_CLOUD_ORGANIZATION: ${{ inputs.organization }}
+        TARGET: ${{ inputs.target }}
+        OPERATION: ${{ inputs.operation }}
+      run: bash scripts/terraform-run.sh "$TARGET" "$OPERATION"
